@@ -1,0 +1,127 @@
+name: Deploy to GitHub Pages
+
+on:
+    # Adjust the branch(es) you want to deploy from.
+    push:
+        branches:
+            - lss-share-times
+            - master
+    workflow_dispatch:
+
+# Allow the workflow to publish to GitHub Pages via the first-party actions.
+permissions:
+    contents: read
+    pages: write
+    id-token: write
+
+# Only keep the most recent deploy running.
+concurrency:
+    group: pages
+    cancel-in-progress: true
+
+jobs:
+    deploy:
+        runs-on: ubuntu-latest
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - name: Checkout commit
+              uses: actions/checkout@v6
+              with:
+                  submodules: recursive
+                  # The changelog generation walks the git history.
+                  fetch-depth: 0
+
+            - name: Install Node
+              uses: actions/setup-node@v6
+              with:
+                  node-version: "lts/*"
+
+            - name: Install Rust
+              shell: bash
+              run: |
+                  rustup set profile minimal
+                  rustup toolchain install nightly \
+                    --component rust-src \
+                    --target wasm32-unknown-unknown
+                  rustup default nightly
+
+            - name: Choose wasm-bindgen-cli version
+              id: wasm-bindgen
+              shell: bash
+              run: echo "version=$(cd livesplit-core && cargo tree -i wasm-bindgen --features wasm-web --target wasm32-unknown-unknown --depth 0 | sed 's/.* v//g')" >> $GITHUB_OUTPUT
+
+            - name: Install wasm-bindgen-cli
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release download "${{ steps.wasm-bindgen.outputs.version }}" \
+                    --repo rustwasm/wasm-bindgen \
+                    --pattern "wasm-bindgen-${{ steps.wasm-bindgen.outputs.version }}-x86_64-unknown-linux-musl.tar.gz" \
+                    --dir "$HOME/.cargo/bin"
+                  cd "$HOME/.cargo/bin"
+                  tar -xzf wasm-bindgen-${{ steps.wasm-bindgen.outputs.version }}-x86_64-unknown-linux-musl.tar.gz
+                  mv wasm-bindgen-${{ steps.wasm-bindgen.outputs.version }}-x86_64-unknown-linux-musl/wasm* .
+
+            - name: Install binaryen
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release download \
+                    --repo WebAssembly/binaryen \
+                    --pattern "binaryen-*-x86_64-linux.tar.gz" \
+                    --dir "$HOME/.cargo/bin"
+                  cd "$HOME/.cargo"
+                  tar -xzf bin/binaryen-*-x86_64-linux.tar.gz
+                  mkdir -p lib
+                  cp -R binaryen-*/bin/* bin
+                  cp -R binaryen-*/lib/* lib
+
+            - name: Install npm packages
+              run: npm ci
+
+            - name: Build Core
+              shell: bash
+              run: npm run build:core:deploy
+
+            - name: Lint
+              run: npm run lint
+
+            - name: Build Frontend
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: npm run publish
+
+            - name: Optimize wasm
+              shell: bash
+              run: |
+                  WASM_FILE=$(ls dist/**/*.wasm)
+                  wasm-opt \
+                    --enable-bulk-memory \
+                    --enable-mutable-globals \
+                    --enable-nontrapping-float-to-int \
+                    --enable-sign-ext \
+                    --enable-simd \
+                    --enable-extended-const \
+                    --enable-multivalue \
+                    --enable-reference-types \
+                    --enable-tail-call \
+                    --strip-dwarf \
+                    --strip-producers \
+                    --strip-target-features \
+                    -O4 "$WASM_FILE" -o "$WASM_FILE"
+
+            - name: Configure Pages
+              uses: actions/configure-pages@v5
+
+            - name: Upload artifact
+              uses: actions/upload-pages-artifact@v3
+              with:
+                  path: dist
+
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@v4

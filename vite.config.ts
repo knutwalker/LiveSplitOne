@@ -17,14 +17,14 @@ type Contributor = {
 let faviconGenerationPromise: Promise<void> | undefined;
 let faviconHtmlTags: string[] = [];
 
-async function generateFavicons() {
+async function generateFavicons(base: string) {
     const source = path.resolve("src", "assets", "icon.svg");
     const outputDir = path.resolve("public", "icons");
 
     await fs.mkdir(outputDir, { recursive: true });
 
     const result = await favicons(source, {
-        path: "/icons/",
+        path: `${base}icons/`,
         appName: "LiveSplit One",
         appDescription:
             "A version of LiveSplit that works on a lot of platforms.",
@@ -34,7 +34,7 @@ async function generateFavicons() {
         theme_color: "#232323",
         display: "standalone",
         orientation: "any",
-        start_url: "/",
+        start_url: base,
         lang: "en-US",
         appleStatusBarStyle: "black-translucent",
         manifestMaskable: path.resolve("src", "assets", "maskable.svg"),
@@ -72,7 +72,7 @@ async function generateFavicons() {
             await fs.access(srcPath);
             await fs.copyFile(srcPath, path.join(outputDir, def.file));
             screenshots.push({
-                src: `/icons/${def.file}`,
+                src: `${base}icons/${def.file}`,
                 sizes: def.sizes,
                 type: "image/png",
                 form_factor: def.formFactor,
@@ -90,8 +90,8 @@ async function generateFavicons() {
     }
 }
 
-async function ensureFavicons() {
-    faviconGenerationPromise ??= generateFavicons();
+async function ensureFavicons(base: string) {
+    faviconGenerationPromise ??= generateFavicons(base);
     await faviconGenerationPromise;
 }
 
@@ -249,7 +249,11 @@ export default defineConfig(async ({ mode }) => {
     const isTauri = mode === "tauri";
     const isProduction = mode === "production";
 
-    await ensureFavicons();
+    // The production web build is served from a GitHub Pages project subpath.
+    // Tauri and the dev server are served from the root.
+    const base = isProduction ? "/LiveSplitOne/" : "/";
+
+    await ensureFavicons(base);
 
     const isBuildOptimized = isProduction || isTauri;
 
@@ -307,6 +311,7 @@ export default defineConfig(async ({ mode }) => {
         .replace(/\..+/, " UTC");
 
     return {
+        base,
         plugins: [
             isBuildOptimized ? preloadPlugin() : undefined,
             react(),
@@ -353,7 +358,7 @@ export default defineConfig(async ({ mode }) => {
                             runtimeCaching: [
                                 {
                                     urlPattern: ({ url }: { url: URL }) =>
-                                        url.pathname.startsWith("/icons/"),
+                                        url.pathname.startsWith(`${base}icons/`),
                                     handler: "CacheFirst" as const,
                                 },
                             ],
