@@ -151,7 +151,8 @@ export function resolveLosslessCutOffset(
         fps = parseFpsInput(fpsInput);
         // Don't complain about a missing FPS until an offset has been entered.
         if (fps === null && !offsetEmpty) {
-            error = "An FPS value is required, as it can't be calculated from the offset.";
+            error =
+                "An FPS value is required, as it can't be calculated from the offset.";
         }
     }
 
@@ -247,10 +248,13 @@ function formatDateTime(rfc3339: string): string {
 
 function attemptLabel(
     id: number,
-    timeSeconds: number,
+    timeSeconds: number | null,
     started: string | null,
 ): string {
-    const time = formatLeaderboardTime(timeSeconds, false, undefined);
+    const time =
+        timeSeconds === null
+            ? "DNF"
+            : formatLeaderboardTime(timeSeconds, false, undefined);
     let label = `Run #${id}, ${time}`;
     if (started !== null) {
         label += `, started at ${started}`;
@@ -291,13 +295,9 @@ export function buildSelectionEntries(
         const id = attempt.index();
 
         const finish = timeValue(attempt.time(), method);
-        if (finish === null) {
-            // Only completed attempts have a finish time.
-            continue;
-        }
-
         const started = attempt.started();
-        const start = started !== null ? formatDateTime(started.toRfc3339()) : null;
+        const start =
+            started !== null ? formatDateTime(started.toRfc3339()) : null;
         started?.[Symbol.dispose]();
 
         attemptEntries.push({
@@ -336,7 +336,9 @@ function splitTimesInSeconds(
     if (source.kind === "comparison") {
         // Comparisons store cumulative split times directly.
         for (let i = 0; i < len; i += 1) {
-            result.push(timeValue(run.segment(i).comparison(source.comparison), method));
+            result.push(
+                timeValue(run.segment(i).comparison(source.comparison), method),
+            );
         }
         return result;
     }
@@ -481,7 +483,9 @@ export function rowsToYoutube(rows: CsvRow[]): YoutubeResult {
     }
 
     const text = kept
-        .map((chapter) => `${youtubeTimestamp(chapter.seconds)} ${chapter.name}`)
+        .map(
+            (chapter) => `${youtubeTimestamp(chapter.seconds)} ${chapter.name}`,
+        )
         .join("\n");
 
     return { text, adjusted };
